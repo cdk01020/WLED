@@ -460,7 +460,6 @@ extern byte realtimeMode;           // used in getMappedPixelIndex()
 #define FX_MODE_SHOW_HOLLY_JOLLY                  123  // freed slot
 #define FX_MODE_SHOW_SANTAS_SLEIGH                124  // freed slot
 #define FX_MODE_SHOW_CHRISTMAS_MORNING            125  // freed slot
-#define FX_MODE_SHOW_JINGLE_BELLS                 126  // freed slot
 #define FX_MODE_SHOW_NORTH_POLE                   127  // freed slot
 // AI: end
 #define MODE_COUNT                     252

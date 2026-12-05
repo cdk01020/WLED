@@ -15573,16 +15573,16 @@ static T3C shHsv(float h, float s, float v) {
 
 typedef void (*ShPrep)(uint8_t slot, int sec, float T, float lt);
 typedef T3C (*ShPix)(uint8_t slot, int sec, const T3P& p, float T, float lt);
-// runs a 4-section show: picks the section (or Auto), crossfades between sections in Auto
-static void shRun(ShPrep prep, ShPix pix) {
+// runs a show with n sections: Section slider picks Auto (all sections in turn, crossfaded) or one section
+static void shRun(ShPrep prep, ShPix pix, int n) {
   float T; if (!t3Time(T)) { mode_static(); return; }
-  int sel = SEGMENT.intensity / 52; if (sel > 4) sel = 4;                 // 0 = Auto, 1..4 = section
+  int sel = n > 1 ? (SEGMENT.intensity * (n + 1)) >> 8 : 1;                // 0 = Auto, 1..n = section
   const float len = 5.0f + SEGMENT.custom1 / 255.0f * 35.0f;               // Length of a section in Auto
   int si, prev = -1; float lt, plt = 0.0f, blend = 1.0f;
   if (sel == 0) {
     const float u = T / len, fu = floorf(u);
-    si = ((int)fu) & 3; lt = (u - fu) * len;
-    if (lt < 1.2f && T > len) { prev = (si + 3) & 3; blend = lt / 1.2f; plt = len + lt; }
+    si = ((int)fu) % n; lt = (u - fu) * len;
+    if (lt < 1.2f && T > len) { prev = (si + n - 1) % n; blend = lt / 1.2f; plt = len + lt; }
   } else { si = sel - 1; lt = T; }
   if (prep) { prep(0, si, T, lt); if (prev >= 0) prep(1, prev, T, plt); }
   T3P p;
@@ -15688,12 +15688,6 @@ static T3C shRocketPix(uint8_t slot, const T3P& p) {
   return c;
 }
 // gold glitter streaks falling down the tree, 30 lanes around it
-static float shRain(const T3P& p, float T, float spd) {
-  const uint32_t lane = (uint32_t)(shFr(p.a / T3_TAU) * 30.0f);
-  const float f = shFr(p.y + T * spd * (0.7f + 0.6f * t3Hash(lane * 13U + 1U)) + t3Hash(lane * 29U + 3U));
-  return (f < 0.08f ? 1.0f - f / 0.08f : 0.0f) * (0.5f + 0.5f * (shRnd(p.i, T, 18.0f, 4) < 0.6f ? 1.0f : 0.0f));
-}
-
 // ============ Show Silent Night (calm) ============
 static T3C snPix(uint8_t, int sec, const T3P& p, float T, float lt) {
   switch (sec) {
@@ -15706,54 +15700,44 @@ static T3C snPix(uint8_t, int sec, const T3P& p, float T, float lt) {
 }
 void mode_show_silent_night(void) {
   shC0 = t3C(t3Or(SEGCOLOR(0), 0xFF8021)); shC1 = t3C(t3Or(SEGCOLOR(1), 0xFFE6BF)); shC2 = t3C(t3Or(SEGCOLOR(2), 0xB3CCFF));
-  shRun(nullptr, snPix);
+  shRun(nullptr, snPix, 4);
 }
 static const char _data_FX_MODE_SHOW_SILENT_NIGHT[] PROGMEM = "Show Silent Night@!,Section,Length;Glow,Star,Moon;;1;sx=73,ix=0,c1=90,k0=FF8021,k1=FFE6BF,k2=B3CCFF";
 
 // ============ Show Candy Shop (colorful) ============
 static inline T3C csCandy(int k) { return shPal ? t3Pal(k / 6.0f) : SH_CANDY[k % 6]; }
 static void csPrep(uint8_t slot, int sec, float T, float) {
-  if (sec != 1) return;
+  if (sec != 0) return;
   T3C pal[6]; for (int k = 0; k < 6; k++) pal[k] = csCandy(k);
   shBlobPrep(slot, T, 1.6f, 9, pal, 6);
 }
 static T3C csPix(uint8_t slot, int sec, const T3P& p, float T, float) {
-  switch (sec) {
-    case 0: return t3Lerp(t3Mul(shC1, 0.85f), shC0, shSS(-0.15f, 0.15f, sinf(p.a * 3.0f + p.y * 18.0f - T * 2.5f)));      // Peppermint Spiral
-    case 1: return t3Add(t3Mul(SH_PNK, 0.06f), shBlobPix(slot, p));                                                         // Gumdrops
-    case 2: { const int k = (int)floorf(p.y * 8.0f - T * 1.2f + sinf(p.a * 2.0f) * 0.6f); return csCandy(((k % 6) + 6) % 6); }  // Ribbon Candy
-    default: { const float r = shRnd(p.i, T, 4.0f, 1);                                                                      // Sprinkles
-      return t3Add(shHsv(T * 0.05f + p.y * 0.3f, 0.5f, 0.25f), t3Mul(shPal ? t3Pal(r) : shHsv(r, 1.0f, 1.0f), shSp(p.i, T, 4.0f, 0.18f) * 1.3f)); }
-  }
+  if (sec == 0) return t3Add(t3Mul(SH_PNK, 0.06f), shBlobPix(slot, p));                                                    // Gumdrops
+  const float r = shRnd(p.i, T, 4.0f, 1);                                                                                   // Sprinkles
+  return t3Add(shHsv(T * 0.05f + p.y * 0.3f, 0.5f, 0.25f), t3Mul(shPal ? t3Pal(r) : shHsv(r, 1.0f, 1.0f), shSp(p.i, T, 4.0f, 0.18f) * 1.3f));
 }
-void mode_show_candy_shop(void) {
-  shC0 = t3C(t3Or(SEGCOLOR(0), 0xFF0503)); shC1 = t3C(t3Or(SEGCOLOR(1), 0xFFF2E6)); shPal = SEGMENT.palette != 0;
-  shRun(csPrep, csPix);
-}
-static const char _data_FX_MODE_SHOW_CANDY_SHOP[] PROGMEM = "Show Candy Shop@!,Section,Length;Stripe,White;!;1;sx=73,ix=0,c1=90,pal=0,k0=FF0503,k1=FFF2E6";
+void mode_show_candy_shop(void) { shPal = SEGMENT.palette != 0; shRun(csPrep, csPix, 2); }
+static const char _data_FX_MODE_SHOW_CANDY_SHOP[] PROGMEM = "Show Candy Shop@!,Section,Length;;!;1;sx=73,ix=0,c1=90,pal=0";
 
 // ============ Show Classic Bulbs (colorful) ============
 static inline T3C cbBulb(int k) { return shPal ? t3Pal(k / 5.0f) : SH_C9[k % 5]; }
-static T3C cbPix(uint8_t, int sec, const T3P& p, float T, float lt) {
+static T3C cbPix(uint8_t, int sec, const T3P& p, float T, float) {
   switch (sec) {
     case 0: return t3Mul(cbBulb(p.i % 5), 0.8f + 0.1f * sinf(T + p.i));                                                     // C9 Steady
     case 1: return cbBulb((p.i + (uint32_t)(T * 3.0f)) % 5);                                                                // Bulb Chase
-    case 2: { const int c = (int)floorf(lt / 2.5f); const float lv = shFr(lt / 2.5f) * 1.1f;                                // Color Wipe
-      const int k = p.y < lv ? c : c - 1; return cbBulb(((k % 5) + 5) % 5); }
     default: return t3Mul(cbBulb(p.i % 5), 0.12f + 0.88f * shTw(p.i, T, 0.4f, 0.6f));                                       // Twinkle Bulbs
   }
 }
-void mode_show_classic_bulbs(void) { shPal = SEGMENT.palette != 0; shRun(nullptr, cbPix); }
+void mode_show_classic_bulbs(void) { shPal = SEGMENT.palette != 0; shRun(nullptr, cbPix, 3); }
 static const char _data_FX_MODE_SHOW_CLASSIC_BULBS[] PROGMEM = "Show Classic Bulbs@!,Section,Length;;!;1;sx=73,ix=0,c1=90,pal=0";
 
 // ============ Show Glitter Storm (sparkling) ============
 static T3C gsPix(uint8_t, int sec, const T3P& p, float T, float lt) {
   const T3C& red = shC0; const T3C& grn = shC1; const T3C& gold = shC2;
   switch (sec) {
-    case 0: return t3Add(t3Mul(gold, 0.07f), t3Mul(t3Lerp(gold, SH_WHT, 0.5f), shRain(p, T, 0.5f) * fminf(1.5f, shGl)));     // Gold Rain
-    case 1: { const float lv = shFr(lt * 0.1f) * 1.15f - 0.05f;                                                             // Sparkle Fill
+    case 0: { const float lv = shFr(lt * 0.1f) * 1.15f - 0.05f;                                                             // Sparkle Fill
       return p.y < lv ? t3Add(t3Mul(gold, 0.3f), t3Mul(SH_WHT, shSp(p.i, T, 6.0f, 0.3f * shGl))) : t3Mul(SH_WHT, shSp(p.i, T, 2.0f, 0.04f * shGl)); }
-    case 2: { const float b = shG(shAngD(p.a, T * 1.5f), 0.55f);                                                            // Glitter Spin
+    case 1: { const float b = shG(shAngD(p.a, T * 1.5f), 0.55f);                                                            // Glitter Spin
       return t3Add(t3Mul(((int)(p.y * 6.0f) & 1) ? red : grn, 0.3f), t3Mul(SH_WHT, b * (0.25f + shSp(p.i, T, 10.0f, 0.5f * shGl)))); }
     default: { const float ph = shFr(lt / 2.5f), k = expf(-ph * 4.0f); const int bi = ((int)floorf(lt / 2.5f)) % 3;        // Flash Burst
       const T3C& base = bi == 0 ? red : (bi == 1 ? grn : gold);
@@ -15762,33 +15746,23 @@ static T3C gsPix(uint8_t, int sec, const T3P& p, float T, float lt) {
 }
 void mode_show_glitter_storm(void) {
   t3XmasColors(shC0, shC1, shC2); shGl = 0.3f + SEGMENT.custom2 / 255.0f * 1.4f;
-  shRun(nullptr, gsPix);
+  shRun(nullptr, gsPix, 3);
 }
 static const char _data_FX_MODE_SHOW_GLITTER_STORM[] PROGMEM = "Show Glitter Storm@!,Section,Length,Glitter;Red,Green,Gold;;1;sx=73,ix=0,c1=90,c2=128,k0=DC0A14,k1=0AAA28,k2=FFB428";
 
 // ============ Show Diamond Dust (sparkling) ============
 static T3C ddPix(uint8_t, int sec, const T3P& p, float T, float) {
-  const T3C& night = shC0; const T3C& dia = shC1; const T3C& star = shC2;
-  switch (sec) {
-    case 0: return t3Add(night, t3Mul(dia, shTw(p.i, T, 0.8f, 0.25f * shGl)));                                              // Crystal Twinkle
-    case 1: { const float b = shG(p.y - (0.5f + 0.55f * sinf(T * 0.9f)), 0.08f);                                            // Sparkle Wave
-      return t3Add(t3Mul(SH_ICE, 0.08f), t3Mul(dia, b * (0.3f + (shRnd(p.i, T, 20.0f, 3) < 0.5f * shGl ? 1.0f : 0.0f)))); }
-    case 2: {                                                                                                                // Star Cascade
-      if (p.y > 0.92f) return t3Mul(t3Lerp(star, T3_WHITE, 0.3f), 0.8f + 0.2f * sinf(T * 4.0f));
-      T3C c = t3Mul(night, 0.8f);
-      for (int k = 0; k < 3; k++) { const float ry = 0.92f - shFr(T / 1.8f + k / 3.0f);
-        c = t3Add(c, t3Mul(dia, shG(p.y - ry, 0.035f) * (shRnd(p.i, T, 15.0f, 5 + k) < 0.55f ? 1.0f : 0.15f))); }
-      return c; }
-    default: { const float k = 0.5f + 0.5f * sinf(T * 2.5f);                                                                // Diamond Flash
-      return t3Add(t3Mul(SH_ICE, 0.1f), t3Mul(dia, shRnd(p.i, T, 30.0f, 9) < (0.12f + 0.4f * k) * shGl ? 1.0f : 0.04f)); }
-  }
+  const T3C& night = shC0; const T3C& dia = shC1;
+  if (sec == 0) return t3Add(night, t3Mul(dia, shTw(p.i, T, 0.8f, 0.25f * shGl)));                                         // Crystal Twinkle
+  const float b = shG(p.y - (0.5f + 0.55f * sinf(T * 0.9f)), 0.08f);                                                        // Sparkle Wave
+  return t3Add(t3Mul(SH_ICE, 0.08f), t3Mul(dia, b * (0.3f + (shRnd(p.i, T, 20.0f, 3) < 0.5f * shGl ? 1.0f : 0.0f))));
 }
 void mode_show_diamond_dust(void) {
-  shC0 = t3C(t3Or(SEGCOLOR(0), 0x000526)); shC1 = t3C(t3Or(SEGCOLOR(1), 0xFFF2E6)); shC2 = t3C(t3Or(SEGCOLOR(2), 0xFF8C0D));
+  shC0 = t3C(t3Or(SEGCOLOR(0), 0x000526)); shC1 = t3C(t3Or(SEGCOLOR(1), 0xFFF2E6));
   shGl = 0.3f + SEGMENT.custom2 / 255.0f * 1.4f;
-  shRun(nullptr, ddPix);
+  shRun(nullptr, ddPix, 2);
 }
-static const char _data_FX_MODE_SHOW_DIAMOND_DUST[] PROGMEM = "Show Diamond Dust@!,Section,Length,Glitter;Night,Diamond,Star;;1;sx=73,ix=0,c1=90,c2=128,k0=000526,k1=FFF2E6,k2=FF8C0D";
+static const char _data_FX_MODE_SHOW_DIAMOND_DUST[] PROGMEM = "Show Diamond Dust@!,Section,Length,Glitter;Night,Diamond;;1;sx=73,ix=0,c1=90,c2=128,k0=000526,k1=FFF2E6";
 
 // ============ Show Fireworks (unique) ============
 static float fwSize;
@@ -15796,22 +15770,20 @@ static void fwPrep(uint8_t slot, int sec, float T, float) {
   switch (sec) {
     case 0: shRocketPrep(slot, T); break;                                    // Launch
     case 1: shBurstPrep(slot, T, 0.9f, 2.0f, 0.35f * fwSize); break;         // Peony Bursts
-    case 2: shBurstPrep(slot, T, 0.8f, 2.2f, 0.32f * fwSize); break;         // Crackle
-    default: shBurstPrep(slot, T, 3.2f, 1.6f, 0.3f * fwSize); break;         // Grand Finale
+    default: shBurstPrep(slot, T, 0.8f, 2.2f, 0.32f * fwSize); break;        // Crackle
   }
 }
 static T3C fwPix(uint8_t slot, int sec, const T3P& p, float T, float) {
   switch (sec) {
     case 0: return shRocketPix(slot, p);
     case 1: return shBurstPix(slot, p, T, false);
-    case 2: return shBurstPix(slot, p, T, true);
-    default: return t3Add(shBurstPix(slot, p, T, true), shFr(T / 3.0f) < 0.06f ? t3Mul(T3_WHITE, 0.5f) : T3_BLACK);
+    default: return shBurstPix(slot, p, T, true);
   }
 }
 void mode_show_fireworks(void) {
   shC0 = t3C(t3Or(SEGCOLOR(0), 0xFFB428)); shPal = SEGMENT.palette != 0;
   fwSize = 0.6f + SEGMENT.custom2 / 255.0f * 0.8f;
-  shRun(fwPrep, fwPix);
+  shRun(fwPrep, fwPix, 3);
 }
 static const char _data_FX_MODE_SHOW_FIREWORKS[] PROGMEM = "Show Fireworks@!,Section,Length,Size;Crackle;!;1;sx=73,ix=0,c1=90,c2=128,pal=0,k0=FFB428";
 
@@ -15823,14 +15795,11 @@ static T3C hjPix(uint8_t, int sec, const T3P& p, float T, float) {
     case 0: { const uint32_t k = p.i / 5U;                                                                                   // Holly Berries
       return t3Hash(k * 23U + 7U) < 0.3f ? t3Mul(red, 0.35f + 0.65f * shTw(k + 5000U, T, 0.3f, 0.9f)) : t3Mul(grn, 0.3f + 0.25f * t3Hash(p.i * 11U)); }
     case 1: return t3Add(t3Lerp(red, grn, shSS(-0.3f, 0.3f, sinf(T * 0.7f + p.y * 2.0f))), t3Mul(SH_WHT, shSp(p.i, T, 4.0f, 0.05f)));  // Red-Green Swap
-    case 2: { const float s = shFr(p.a / T3_TAU + p.y * 3.0f - T * 0.3f);                                                    // Gold Ribbon
+    default: { const float s = shFr(p.a / T3_TAU + p.y * 3.0f - T * 0.3f);                                                   // Gold Ribbon
       return fabsf(s - 0.5f) < 0.08f ? t3Add(t3Mul(gold, 0.9f), t3Mul(SH_WHT, shSp(p.i, T, 6.0f, 0.3f))) : t3Mul(shFr(p.y * 5.0f) < 0.5f ? grn : red, 0.45f); }
-    default: { const int b = (int)floorf(T * 2.0f); const float q = shFr(T * 2.0f);                                          // Jolly Flash
-      const T3C& col = ((b + (int)(p.y * 4.0f)) & 1) ? red : grn;
-      return t3Add(t3Mul(col, 0.5f + 0.5f * expf(-q * 5.0f)), t3Mul(SH_WHT, expf(-q * 12.0f) * 0.4f)); }
   }
 }
-void mode_show_holly_jolly(void) { t3XmasColors(shC0, shC1, shC2); shRun(nullptr, hjPix); }
+void mode_show_holly_jolly(void) { t3XmasColors(shC0, shC1, shC2); shRun(nullptr, hjPix, 3); }
 static const char _data_FX_MODE_SHOW_HOLLY_JOLLY[] PROGMEM = "Show Holly Jolly@!,Section,Length;Red,Green,Gold;;1;sx=73,ix=0,c1=90,k0=DC0A14,k1=0AAA28,k2=FFB428";
 
 // ---- Show Santa's Sleigh ----
@@ -15841,87 +15810,32 @@ static T3C ssPix(uint8_t, int sec, const T3P& p, float T, float lt) {
       const float d = shD3(p, cos_t(ha) * r, hy, sin_t(ha) * r);
       const T3C c = p.y < hy ? t3Add(t3Mul(red, 0.6f), t3Mul(gold, shSp(p.i, T, 4.0f, 0.08f))) : t3Mul(grn, 0.25f);
       return t3Add(c, t3Mul(t3Lerp(gold, SH_WHT, 0.4f), shG(d, 0.07f) * 1.6f)); }
-    case 1: { const float lv = 1.03f - shFr(lt / 5.0f) * 1.1f;                                                               // Chimney Drop
+    default: { const float lv = 1.03f - shFr(lt / 5.0f) * 1.1f;                                                              // Chimney Drop
       return t3Add(p.y > lv ? red : t3Mul(grn, 0.45f), t3Mul(gold, shG(p.y - lv, 0.03f) * 1.2f)); }
-    case 2: { const T3C C[4] = { red, grn, gold, t3Mul(SH_WHT, 0.8f) };                                                     // Present Stack
-      const float per = 0.8f; const int n = ((int)floorf(lt / per)) % 9; const float f = shFr(lt / per);
-      const int L = (int)(p.y / 0.125f);
-      if (L < n && n < 8) return C[L & 3];
-      if (n < 8) { const float tg = n * 0.125f, yy = tg + (1.0f - tg) * (1.0f - f) * (1.0f - f);
-        if (p.y >= yy && p.y < yy + 0.125f) return C[n & 3]; }
-      return t3Mul(grn, 0.08f); }
-    default: {                                                                                                               // Ho Ho Ho
-      if (p.y > 0.96f) return SH_WHT;
-      if (p.y > 0.8f) return p.y < 0.85f ? t3Mul(SH_WHT, 0.9f) : red;
-      const float q = shFr(lt / 3.0f) * 3.0f; float e = 0.0f;
-      for (int k = 0; k < 3; k++) { const float b = k * 0.5f; if (q >= b) e += expf(-(q - b) * 6.0f); }
-      return t3Add(t3Mul(red, 0.12f + 0.85f * fminf(1.0f, e)), t3Mul(grn, 0.06f)); }
   }
 }
-void mode_show_santas_sleigh(void) { t3XmasColors(shC0, shC1, shC2); shRun(nullptr, ssPix); }
+void mode_show_santas_sleigh(void) { t3XmasColors(shC0, shC1, shC2); shRun(nullptr, ssPix, 2); }
 static const char _data_FX_MODE_SHOW_SANTAS_SLEIGH[] PROGMEM = "Show Santa's Sleigh@!,Section,Length;Red,Green,Gold;;1;sx=73,ix=0,c1=90,k0=DC0A14,k1=0AAA28,k2=FFB428";
 
 // ---- Show Christmas Morning (calm) ----
 static T3C cmPix(uint8_t, int sec, const T3P& p, float T, float lt) {
   const T3C& red = shC0; const T3C& grn = shC1; const T3C& gold = shC2;
-  switch (sec) {
-    case 0: return t3Add(t3Add(t3Mul(grn, 0.12f), t3Mul(gold, 0.6f * shSS(0.0f, 0.35f, shFr(lt * 0.05f) * 1.4f - p.y))),    // First Light
-                         t3Mul(SH_WHT, shTw(p.i, T, 0.3f, 0.06f) * 0.6f));
-    case 1: return t3Mul(t3Lerp(red, grn, shSS(0.3f, 0.7f, 0.5f + 0.5f * sinf(T * 0.18f))), 0.35f + 0.35f * (0.5f + 0.5f * sinf(T * 0.7f)));  // Red & Green Breathe
-    case 2: { const int k = (int)(t3Hash(p.i * 19U + 4U) * 3.0f);                                                            // Cozy Twinkle
-      return t3Add(t3Mul(grn, 0.16f), t3Mul(k == 0 ? red : (k == 1 ? gold : SH_WHT), shTw(p.i, T, 0.3f, 0.3f))); }
-    default: { const uint32_t k = p.i / 8U; const T3C& c = (k % 3 == 0) ? red : (k % 3 == 1 ? gold : grn);                  // Ornament Glow
-      return t3Mul(c, 0.25f + 0.6f * (0.5f + 0.5f * sinf(T * 0.6f + t3Hash(k * 7U + 1U) * T3_TAU))); }
-  }
+  if (sec == 0) return t3Add(t3Add(t3Mul(grn, 0.12f), t3Mul(gold, 0.6f * shSS(0.0f, 0.35f, shFr(lt * 0.05f) * 1.4f - p.y))),  // First Light
+                             t3Mul(SH_WHT, shTw(p.i, T, 0.3f, 0.06f) * 0.6f));
+  const int k = (int)(t3Hash(p.i * 19U + 4U) * 3.0f);                                                                       // Cozy Twinkle
+  return t3Add(t3Mul(grn, 0.16f), t3Mul(k == 0 ? red : (k == 1 ? gold : SH_WHT), shTw(p.i, T, 0.3f, 0.3f)));
 }
-void mode_show_christmas_morning(void) { t3XmasColors(shC0, shC1, shC2); shRun(nullptr, cmPix); }
+void mode_show_christmas_morning(void) { t3XmasColors(shC0, shC1, shC2); shRun(nullptr, cmPix, 2); }
 static const char _data_FX_MODE_SHOW_CHRISTMAS_MORNING[] PROGMEM = "Show Christmas Morning@!,Section,Length;Red,Green,Gold;;1;sx=73,ix=0,c1=90,k0=DC0A14,k1=0AAA28,k2=FFB428";
 
-// ---- Show Jingle Bells (sparkling) ----
-static T3C jbPix(uint8_t, int sec, const T3P& p, float T, float) {
-  const T3C& red = shC0; const T3C& grn = shC1; const T3C& gold = shC2;
-  switch (sec) {
-    case 0: { const float dy = p.y - 1.0f, rr = sqrtf(p.x * p.x + dy * dy + p.z * p.z), w = shFr(rr * 3.0f - T * 1.4f);  // Bell Ring
-      return t3Add(t3Mul(grn, 0.22f), w < 0.12f ? t3Mul(gold, (1.0f - w / 0.12f) * (shRnd(p.i, T, 15.0f, 6) < 0.6f ? 1.2f : 0.4f)) : T3_BLACK); }
-    case 1: { const int k = (int)(shRnd(p.i, T, 5.0f, 7) * 4.0f);                                                            // Jingle Sparkle
-      const T3C& c = k == 0 ? red : (k == 1 ? grn : (k == 2 ? gold : SH_WHT));
-      return t3Add(t3Mul(red, 0.1f), t3Mul(c, shSp(p.i, T, 5.0f, 0.3f) * 1.3f)); }
-    case 2: { const float b = shG(p.x - 0.2f * sinf(T * 6.0f), 0.06f);                                                       // Sleigh Shake
-      return t3Add(t3Mul(p.y > 0.5f ? red : grn, 0.3f), t3Mul(t3Lerp(gold, SH_WHT, 0.4f), b * (0.3f + (shRnd(p.i, T, 20.0f, 8) < 0.5f ? 1.0f : 0.0f)))); }
-    default: return t3Add(t3Mul(red, 0.35f), t3Mul(t3Lerp(gold, SH_WHT, 0.3f), shRain(p, T, 0.55f)));                       // Gold Shower
-  }
-}
-void mode_show_jingle_bells(void) { t3XmasColors(shC0, shC1, shC2); shRun(nullptr, jbPix); }
-static const char _data_FX_MODE_SHOW_JINGLE_BELLS[] PROGMEM = "Show Jingle Bells@!,Section,Length;Red,Green,Gold;;1;sx=73,ix=0,c1=90,k0=DC0A14,k1=0AAA28,k2=FFB428";
-
 // ---- Show North Pole Spectacular (unique 3D) ----
-static void npPrep(uint8_t slot, int sec, float T, float) {
-  if (sec != 1) return;
-  const T3C pal[4] = { shC0, shC2, shC1, SH_WHT };
-  shBlobPrep(slot, T, 1.8f, 7, pal, 4);
+// a tilted plane spins through the tree, splitting it red / green with a white edge
+static T3C npPix(uint8_t, int, const T3P& p, float T, float) {
+  const float s = p.x * cos_t(T * 0.8f) + (p.y - 0.5f) * 0.25f + p.z * sin_t(T * 0.8f);                                     // Color Planes
+  return t3Add(t3Mul(s > 0.0f ? shC0 : shC1, 0.8f), t3Mul(SH_WHT, shG(s, 0.02f)));
 }
-static T3C npPix(uint8_t slot, int sec, const T3P& p, float T, float) {
-  const T3C& red = shC0; const T3C& grn = shC1; const T3C& gold = shC2;
-  switch (sec) {
-    case 0: { const float s = p.x * cos_t(T * 0.8f) + (p.y - 0.5f) * 0.25f + p.z * sin_t(T * 0.8f);                          // Color Planes
-      return t3Add(t3Mul(s > 0.0f ? red : grn, 0.8f), t3Mul(SH_WHT, shG(s, 0.02f))); }
-    case 1: return t3Add(t3Mul(grn, 0.05f), shBlobPix(slot, p));                                                             // Ornament Pop
-    case 2: { const int k = (int)(shFr(p.a / T3_TAU * 2.0f + p.y * 4.0f - T * 0.4f) * 3.0f);                                 // Peppermint Twist
-      return k == 0 ? red : (k == 1 ? t3Mul(SH_WHT, 0.85f) : grn); }
-    default: {                                                                                                               // Star Burst
-      if (p.y > 0.93f) return t3Mul(t3Lerp(gold, SH_WHT, 0.4f), 0.8f + 0.2f * sinf(T * 5.0f));
-      T3C c = t3Mul(grn, 0.12f);
-      for (int k = 0; k < 14; k++) {
-        const float ra = k / 14.0f * T3_TAU + T * 0.2f, hy = 1.0f - shFr(T * 0.45f + t3Hash(k * 33U + 9U)) * 1.15f;
-        const float da = fabsf(shAngD(p.a, ra)), dy = p.y - hy;
-        if (da < 0.6f && dy > 0.0f && dy < 0.4f) { const int m = k % 3;
-          c = t3Add(c, t3Mul(m == 0 ? red : (m == 1 ? gold : SH_WHT), shG(da, 0.28f) * (1.0f - dy / 0.4f) * 1.4f)); }
-      }
-      return c; }
-  }
-}
-void mode_show_north_pole(void) { t3XmasColors(shC0, shC1, shC2); shRun(npPrep, npPix); }
-static const char _data_FX_MODE_SHOW_NORTH_POLE[] PROGMEM = "Show North Pole Spectacular@!,Section,Length;Red,Green,Gold;;1;sx=73,ix=0,c1=90,k0=DC0A14,k1=0AAA28,k2=FFB428";
+void mode_show_north_pole(void) { t3XmasColors(shC0, shC1, shC2); shRun(nullptr, npPix, 1); }
+static const char _data_FX_MODE_SHOW_NORTH_POLE[] PROGMEM = "Show North Pole Spectacular@!;Red,Green;;1;sx=73,k0=DC0A14,k1=0AAA28";
 // AI: end
 // AI: end
 // AI: end
@@ -16038,7 +15952,6 @@ void WS2812FX::setupEffectData() {
   addEffect(FX_MODE_SHOW_HOLLY_JOLLY, &mode_show_holly_jolly, _data_FX_MODE_SHOW_HOLLY_JOLLY);
   addEffect(FX_MODE_SHOW_SANTAS_SLEIGH, &mode_show_santas_sleigh, _data_FX_MODE_SHOW_SANTAS_SLEIGH);
   addEffect(FX_MODE_SHOW_CHRISTMAS_MORNING, &mode_show_christmas_morning, _data_FX_MODE_SHOW_CHRISTMAS_MORNING);
-  addEffect(FX_MODE_SHOW_JINGLE_BELLS, &mode_show_jingle_bells, _data_FX_MODE_SHOW_JINGLE_BELLS);
   addEffect(FX_MODE_SHOW_NORTH_POLE, &mode_show_north_pole, _data_FX_MODE_SHOW_NORTH_POLE);
   // AI: end
   // AI: end
