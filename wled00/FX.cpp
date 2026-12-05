@@ -15900,7 +15900,7 @@ static const char _data_FX_MODE_SHOW_SANTAS_SLEIGH[] PROGMEM = "Show Santa's Sle
 
 // ---- Show Christmas Morning (calm) ----
 static void cmPrep(uint8_t slot, int sec, float T, float) {
-  if (sec != 3) return;
+  if (sec != 2) return;
   const T3C pal[3] = { t3Mul(shC0, 0.7f), t3Mul(shC2, 0.7f), t3Mul(shC1, 0.7f) };
   shBlobPrep(slot, T, 4.0f, 7, pal, 3);
 }
@@ -15911,11 +15911,19 @@ static T3C cmPix(uint8_t slot, int sec, const T3P& p, float T, float lt) {
                          t3Mul(SH_WHT, shTw(p.i, T, 0.3f, 0.06f) * 0.6f));
     case 1: { const int k = (int)(t3Hash(p.i * 19U + 4U) * 3.0f);                                                            // Cozy Twinkle
       return t3Add(t3Mul(grn, 0.16f), t3Mul(k == 0 ? red : (k == 1 ? gold : SH_WHT), shTw(p.i, T, 0.3f, 0.3f))); }
-    case 2: return t3Add(t3Mul(grn, 0.15f), t3Mul(gold, 0.55f * shG(shAngD(p.a, T * 0.25f), 0.9f)));                       // Morning Sun
-    default: return t3Add(t3Mul(grn, 0.08f), shBlobPix(slot, p));                                                           // Gift Glow
+    case 2: return t3Add(t3Mul(grn, 0.08f), shBlobPix(slot, p));                                                             // Gift Glow
+    case 3: { const float fv = shFr(p.y * 6.0f + T * 0.03f), fh = shFr(p.a / T3_TAU * 6.0f + T * 0.02f);                    // Pajama Plaid
+      const bool v = fv < 0.5f, h = fh < 0.5f;
+      const T3C c = (v && h) ? t3Mul(red, 0.45f) : ((v || h) ? t3Mul(t3Lerp(red, grn, 0.5f), 0.28f) : t3Mul(grn, 0.2f));
+      return t3Add(c, t3Mul(gold, 0.25f * (shG(fv - 0.5f, 0.03f) + shG(fh - 0.5f, 0.03f)))); }
+    default: {                                                                                                               // Ribbon Unwrap
+      // the ribbon unwinds from the top to show the red gift, then wraps back up
+      const float ph = shFr(T * 0.05f), lv = ph < 0.5f ? 1.05f - ph * 2.3f : -0.1f + (ph - 0.5f) * 2.3f;
+      if (p.y > lv) return t3Add(t3Mul(red, 0.4f), t3Mul(SH_WHT, shSp(p.i, T, 1.5f, 0.05f)));
+      return fabsf(shFr(p.a / T3_TAU + p.y * 3.0f) - 0.5f) < 0.1f ? t3Mul(gold, 0.7f) : t3Mul(grn, 0.22f); }
   }
 }
-void mode_show_christmas_morning(void) { t3XmasColors(shC0, shC1, shC2); shRun(cmPrep, cmPix, 4); }
+void mode_show_christmas_morning(void) { t3XmasColors(shC0, shC1, shC2); shRun(cmPrep, cmPix, 5); }
 static const char _data_FX_MODE_SHOW_CHRISTMAS_MORNING[] PROGMEM = "Show Christmas Morning@!,Section,Length;Red,Green,Gold;;1;sx=73,ix=0,c1=90,k0=DC0A14,k1=0AAA28,k2=FFB428";
 
 // ---- Show North Pole Spectacular (unique 3D) ----
